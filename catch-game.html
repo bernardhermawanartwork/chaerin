@@ -1,0 +1,889 @@
+    
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Catch Game</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f172a;
+      --fg: #e2e8f0;
+      --accent: #22d3ee;
+      --accent2: #a78bfa;
+      --good: #34d399;
+      --bad: #f43f5e;
+    }
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background: radial-gradient(1200px 800px at 50% -20%, #1e293b 0%, var(--bg) 60%);
+      color: var(--fg);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+    }
+    .wrap {
+      height: 100%;
+      display: grid;
+      place-items: center;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    /* Ensure [hidden] truly hides even if components define display */
+    [hidden] { display: none !important; }
+    /* Tablet portrait viewport: 768x1024 logical, scales while preserving 3:4 aspect */
+    .game-shell {
+      position: relative;
+      width: min(100vw, 100vh * 0.75);
+      height: calc(1.3333333 * min(100vw, 100vh * 0.75));
+      max-height: 100vh;
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.06);
+      background: linear-gradient(180deg, #0b1022 0%, #0b1228 100%);
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+    .hud {
+      position: absolute;
+      top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      font-weight: 800; font-size: 15px; letter-spacing: 0.3px;
+      pointer-events: none;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.35);
+    }
+    .chip {
+      padding: 10px 14px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.25), inset 0 0 0 2px rgba(255,255,255,0.16);
+    }
+    .chip--score { background: linear-gradient(135deg, #22d3ee, #a78bfa); color: #0b1022; }
+    .chip--time { background: linear-gradient(135deg, #34d399, #f59e0b); color: #0b1022; }
+    .chip--btn { background: linear-gradient(135deg, #fde047, #fda4af); color: #0b1022; cursor: pointer; }
+    .chip--btn:hover { filter: brightness(1.05); }
+    .pop { animation: pop 260ms ease-out; }
+    @keyframes pop { 0%{ transform: scale(1); } 40%{ transform: scale(1.12); } 100%{ transform: scale(1); } }
+    .btn {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      background: linear-gradient(180deg, rgba(2,6,23,0.45), rgba(2,6,23,0.75));
+      color: var(--fg);
+      font-weight: 700; letter-spacing: 0.3px;
+      user-select: none; -webkit-user-select: none;
+      z-index: 20;
+    }
+    .btn > div {
+      pointer-events: auto;
+      background: rgba(15, 23, 42, 0.8);
+      padding: 24px 32px; border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.06);
+      text-align: center;
+      max-width: 90%;
+      margin: 0 auto;
+    }
+    .btn button {
+      margin-top: 16px; padding: 12px 24px; border-radius: 12px; border: none; cursor: pointer;
+      font-weight: 800; color: #0b1022;
+      background: linear-gradient(180deg, var(--accent), var(--accent2));
+      box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+      font-size: 16px;
+      transition: all 0.2s;
+    }
+    .btn button:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    }
+    .win-animation {
+      width: 300px;
+      height: 300px;
+      margin: 0 auto 20px;
+      background-size: contain;
+      background-position: center;
+      background-repeat: no-repeat;
+      animation: pulse 1s infinite alternate;
+    }
+    @keyframes pulse {
+      from { transform: scale(0.95); opacity: 0.9; }
+      to { transform: scale(1.05); opacity: 1; }
+    }
+    .hud {
+      padding: 0 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="game-shell" id="game-shell">
+      <canvas id="game"></canvas>
+      <div class="hud">
+        <div style="display:flex; gap:10px; align-items:center">
+          <div class="chip chip--score" id="score">⭐ Score: 0</div>
+          <div class="chip chip--time" id="time">⏰ 0:00</div>
+        </div>
+        <div style="display:flex; gap:10px; align-items:center">
+          <button id="restart-btn" class="chip chip--btn" style="pointer-events:auto; border:none; padding: 10px 14px;">🔄 Restart</button>
+          <button id="mute-btn" class="chip chip--btn" style="pointer-events:auto; border:none">🔊</button>
+        </div>
+      </div>
+      <div class="btn" id="overlay" hidden>
+        <div>
+          <div id="overlay-title" style="font-size:18px; margin-bottom:6px;">Catch Game</div>
+          <div id="overlay-desc" style="opacity:0.9">Move left/right by dragging or touching. Catch the items to get points.</div>
+          <button id="start-btn">Start</button>
+        </div>
+      </div>
+      <div class="btn" id="win-overlay" hidden>
+        <div>
+          <div class="win-animation" id="win-animation"></div>
+          <div style="font-size: 28px; font-weight: 800; margin-bottom: 8px;">You Win! 🎉</div>
+          <div id="win-stats" style="margin-bottom: 20px; font-size: 16px; opacity: 0.9;">
+            Score: <span id="final-score">0</span> • Time: <span id="final-time">0:00</span>
+          </div>
+          <button id="play-again-btn">Play Again</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function(){
+    const shell = document.getElementById('game-shell');
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const timeEl = document.getElementById('time');
+    const overlay = document.getElementById('overlay');
+    const startBtn = document.getElementById('start-btn');
+    const muteBtn = document.getElementById('mute-btn');
+    const playerImg = new Image();
+    let playerImgReady = false;
+    playerImg.onload = function(){
+      playerImgReady = true;
+      // Use natural resolution for crisp rendering
+      player.w = Math.round((playerImg.naturalWidth || playerImg.width) * PLAYER_SCALE);
+      player.h = Math.round((playerImg.naturalHeight || playerImg.height) * PLAYER_SCALE);
+      // Align player near bottom with new height
+      player.y = H - (player.h / 2) - 8;
+    };
+    playerImg.src = 'images/idle/1.png';
+
+    // Clap animation frames
+    const CLAP_FRAMES = 4;
+    const CLAP_DURATION = 2.0; // seconds total (slower)
+    const CLAP_LOOPS = 3; // loop 3x within duration for smoother pacing
+    const clapImgs = new Array(CLAP_FRAMES);
+    let clapLoaded = 0;
+    let clapPending = false; // if +5 happens before frames are ready
+    // Yeay animation (for +3)
+    const YEAY_FRAMES = 4;
+    const YEAY_DURATION = 1.6; // seconds
+    const YEAY_LOOPS = 3;
+    const yeayImgs = new Array(YEAY_FRAMES);
+    let yeayLoaded = 0;
+    let yeayPending = false;
+    // Beauty animation (for +4)
+    const BEAUTY_FRAMES = 4;
+    const BEAUTY_DURATION = 1.6;
+    const BEAUTY_LOOPS = 3;
+    const beautyImgs = new Array(BEAUTY_FRAMES);
+    let beautyLoaded = 0;
+    let beautyPending = false;
+    // Washing hand animation (for +2)
+    const WASH_FRAMES = 4;
+    const WASH_DURATION = 1.4;
+    const WASH_LOOPS = 3;
+    const washImgs = new Array(WASH_FRAMES);
+    let washLoaded = 0;
+    let washPending = false;
+    
+    // Sleep animation (for -5)
+    const SLEEP_FRAMES = 4;
+    const SLEEP_DURATION = 1.6;
+    const SLEEP_LOOPS = 2;
+    const sleepImgs = new Array(SLEEP_FRAMES);
+    let sleepLoaded = 0;
+    let sleepPending = false;
+    for(let i=0;i<CLAP_FRAMES;i++){
+      const img = new Image();
+      img.onload = ()=>{ 
+        clapLoaded++; 
+        if(clapLoaded === CLAP_FRAMES && clapPending){ 
+          player.anim.active = true; 
+          player.anim.t = 0; 
+          clapPending = false; 
+        }
+      };
+      img.src = `images/claps/${i+1}.png`;
+      clapImgs[i] = img;
+    }
+    for(let i=0;i<YEAY_FRAMES;i++){
+      const img = new Image();
+      img.onload = ()=>{ 
+        yeayLoaded++; 
+        if(yeayLoaded === YEAY_FRAMES && yeayPending){ 
+          player.anim.active = true; player.anim.kind = 'yeay'; player.anim.t = 0; yeayPending = false; 
+        }
+      };
+      img.src = `images/yeay/${i+1}.png`;
+      yeayImgs[i] = img;
+    }
+    for(let i=0;i<BEAUTY_FRAMES;i++){
+      const img = new Image();
+      img.onload = ()=>{ 
+        beautyLoaded++; 
+        if(beautyLoaded === BEAUTY_FRAMES && beautyPending){ 
+          player.anim.active = true; player.anim.kind = 'beauty'; player.anim.t = 0; beautyPending = false; 
+        }
+      };
+      img.src = `images/beauty/${i+1}.png`;
+      beautyImgs[i] = img;
+    }
+    for(let i=0;i<WASH_FRAMES;i++){
+      const img = new Image();
+      img.onload = ()=>{ 
+        washLoaded++; 
+        if(washLoaded === WASH_FRAMES && washPending){ 
+          player.anim.active = true; player.anim.kind = 'wash'; player.anim.t = 0; washPending = false; 
+        }
+      };
+      img.src = `images/washinghand/${i+1}.png`;
+      washImgs[i] = img;
+    }
+    
+    // Load sleep animation frames
+    for(let i=0;i<SLEEP_FRAMES;i++){
+      const img = new Image();
+      img.onload = () => { 
+        sleepLoaded++;
+        if(sleepLoaded === SLEEP_FRAMES && sleepPending) {
+          player.anim.active = true;
+          player.anim.kind = 'sleep';
+          player.anim.t = 0;
+          player.anim.loop = SLEEP_LOOPS;
+          sleepPending = false;
+        }
+      };
+      img.src = `images/sleep/${i+1}.png`;
+      sleepImgs[i] = img;
+    }
+
+    // Score sprites for falling objects
+    const SCORE_SPRITES = {
+      clap: { src: 'images/scores/claps.png', img: new Image(), ready: false },
+      beauty: { src: 'images/scores/beauty.png', img: new Image(), ready: false },
+      yeay: { src: 'images/scores/yeay.png', img: new Image(), ready: false },
+      wash: { src: 'images/scores/washinghand.png', img: new Image(), ready: false },
+    };
+    for(const k in SCORE_SPRITES){
+      const spr = SCORE_SPRITES[k];
+      spr.img.onload = ()=>{ spr.ready = true; };
+      spr.img.src = spr.src;
+    }
+
+    // Simple SFX loader: attempts mp3/ogg/wav
+    function loadSfx(base){
+      const audio = new Audio();
+      audio.preload = 'auto';
+      const trySources = [`music/${base}.mp3`, `music/${base}.ogg`, `music/${base}.wav`];
+      // Use the first; browsers will still handle type support
+      audio.src = trySources[0];
+      return audio;
+    }
+    function loadExact(path){ const a = new Audio(path); a.preload = 'auto'; return a; }
+    const SFX = {
+      clap: [ loadSfx('clap'), loadExact('music/clap_2.MP3') ],
+      beauty: [ loadSfx('beauty'), loadExact('music/beauty_2.MP3') ],
+      yeay: [ loadSfx('yeay'), loadExact('music/yeay_2.MP3') ],
+      wash: [ loadSfx('washinghand'), loadExact('music/washinghand_2.MP3') ],
+      sleep: [ loadSfx('sleep') ],
+      bad: [ loadSfx('bad') ],
+    };
+    function playSfx(kind){
+      const list = SFX[kind];
+      if(!list || list.length === 0) return;
+      for(const base of list){
+        const inst = base.cloneNode();
+        inst.volume = 1.0;
+        // *_2 variants start at 0s, originals at 0.5s
+        const startAt = /[_-]2\./i.test(base.src) ? 0 : 0.5;
+        const start = ()=>{ try { inst.currentTime = startAt; } catch(e){} inst.play().catch(()=>{}); };
+        if(isFinite(inst.duration) && inst.duration > 0){ start(); }
+        else { inst.addEventListener('loadedmetadata', start, {once:true}); inst.load(); }
+      }
+    }
+
+    // Game logical resolution (tablet portrait 768x1024)
+    const W = 768, H = 1024;
+
+    // Device pixel ratio handling
+    function fitCanvas(){
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // Disable smoothing for sharp pixels
+      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingQuality = 'low';
+    }
+
+    // World state
+    const player = {
+      x: W/2,
+      y: H - 60,
+      w: 56,
+      h: 56,
+      speed: 12,
+      color: '#22d3ee',
+      targetX: W/2,
+      anim: { active: false, t: 0, kind: 'idle' }
+    };
+
+    const gravity = 0.06; // Base gravity (slower)
+    const SPEED_GROWTH = 0.006; // Slower growth over time
+    const PLAYER_SCALE = 0.75; // 75% of natural size
+    const OBJECT_SCALE = 1.6; // Scale up falling objects
+    const MAX_OBJECTS = 2; // Fewer concurrent objects on screen
+    const WIN_SCORE = 100; // Win threshold
+    // Game state
+    let objects = [];
+    let spawnTimer = 0;
+    let score = 0;
+    let elapsedTime = 0; // seconds, endless count-up
+    let running = false;
+    let gameWon = false;
+    let lastTime = 0;
+    
+    // Win animation state
+    const WIN_FRAMES = 2;
+    const WIN_ANIM_SPEED = 1000; // ms per frame
+    let winAnimationFrame = 0;
+    let lastWinFrameTime = 0;
+    let winSound = null;
+
+    const TYPES = [
+      {r: 16, color:'#f59e0b', value: +2, baseVy: 2.1,  kind: 'wash'},
+      {r: 16, color:'#34d399', value: +3, baseVy: 2.3,  kind: 'yeay'},
+      {r: 16, color:'#ec4899', value: +4, baseVy: 2.45, kind: 'beauty'},
+      {r: 18, color:'#a78bfa', value: +5, baseVy: 2.6,  kind: 'clap'},
+      {r: 16, color:'#f43f5e', value: -5, baseVy: 3.2,  kind: 'sleep'},
+    ];
+
+    function rand(min, max){ return Math.random() * (max - min) + min; }
+
+    function reset(){
+      objects = [];
+      spawnTimer = 0;
+      score = 0;
+      elapsedTime = 0;
+      gameWon = false;
+      player.x = W/2;
+      player.targetX = W/2;
+      
+      if(playerImgReady){
+        player.w = Math.round((playerImg.naturalWidth || playerImg.width) * PLAYER_SCALE);
+        player.h = Math.round((playerImg.naturalHeight || playerImg.height) * PLAYER_SCALE);
+        player.y = H - (player.h / 2) - 8;
+      }
+      
+      player.anim.active = false;
+      player.anim.t = 0;
+      player.anim.kind = 'idle';
+      
+      updateHUD();
+    }
+
+    function formatTime(sec){
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60).toString().padStart(2, '0');
+      return m + ':' + s;
+    }
+
+    function updateHUD(){
+      scoreEl.textContent = '⭐ Score: ' + score;
+      timeEl.textContent = '⏰ Time: ' + formatTime(elapsedTime);
+    }
+
+    function spawnObject(){
+      const t = TYPES[Math.floor(Math.random()*TYPES.length)];
+      const o = {
+        r: Math.round(t.r * OBJECT_SCALE),
+        x: 0,
+        y: 0,
+        vy: t.baseVy + rand(-0.4, 0.6),
+        color: t.color,
+        value: t.value,
+        kind: t.kind || null,
+        caught: false,
+      };
+      // Spawn inside bounds based on new radius
+      o.x = rand(o.r + 4, W - (o.r + 4));
+      o.y = -o.r - 4;
+      objects.push(o);
+    }
+
+    function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+    function rectCircleOverlap(px, py, pw, ph, cx, cy, cr){
+      const nx = clamp(cx, px, px+pw);
+      const ny = clamp(cy, py, py+ph);
+      const dx = cx - nx;
+      const dy = cy - ny;
+      return (dx*dx + dy*dy) <= cr*cr;
+    }
+
+    // Background and ground images
+    const bgImg = new Image(); bgImg.src = 'images/sky.jpg';
+    const groundImg = new Image(); groundImg.src = 'images/grass.png';
+
+    function drawBackground(){
+      // Sky background scaled to cover
+      if(bgImg.complete && (bgImg.naturalWidth||0)){
+        const arCanvas = W / H; const arImg = bgImg.naturalWidth / bgImg.naturalHeight;
+        let dw, dh, dx, dy;
+        if(arImg > arCanvas){ // image wider
+          dh = H; dw = dh * arImg; dx = (W - dw) / 2; dy = 0;
+        } else { // image taller
+          dw = W; dh = dw / arImg; dx = 0; dy = (H - dh) / 2;
+        }
+        ctx.drawImage(bgImg, dx, dy, dw, dh);
+      } else {
+        // fallback gradient
+        const grd = ctx.createLinearGradient(0,0,0,H);
+        grd.addColorStop(0,'#0ea5e9');
+        grd.addColorStop(1,'#38bdf8');
+        ctx.fillStyle = grd;
+        ctx.fillRect(0,0,W,H);
+      }
+
+      // Draw ground strip at bottom
+      const groundH = Math.max(40, Math.round(H * 0.08));
+      if(groundImg.complete && (groundImg.naturalWidth||0)){
+        // tile ground image horizontally
+        for(let x=0; x<W; x += groundImg.naturalWidth){
+          ctx.drawImage(groundImg, x, H - groundH, groundImg.naturalWidth, groundH);
+        }
+      } else {
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(0, H - groundH, W, groundH);
+      }
+    }
+
+    function drawPlayer(){
+      const x = Math.round(player.x - player.w/2);
+      const y = Math.round(player.y - player.h/2);
+      const w = Math.round(player.w); const h = Math.round(player.h);
+      let used = false;
+      if(player.anim.active){
+        if(player.anim.kind === 'clap' && clapLoaded > 0){
+          const totalFrames = CLAP_FRAMES * CLAP_LOOPS;
+          const progress = Math.max(0, Math.min(1, player.anim.t / CLAP_DURATION));
+          let idx = Math.floor(progress * totalFrames) % CLAP_FRAMES;
+          let img = clapImgs[idx];
+          if(!img || !img.complete || !(img.naturalWidth||0)){
+            for(let i=0;i<CLAP_FRAMES;i++){
+              const cand = clapImgs[(idx + i) % CLAP_FRAMES];
+              if(cand && cand.complete && (cand.naturalWidth||0)){ img = cand; break; }
+            }
+          }
+          if(img && img.complete && (img.naturalWidth||0)){
+            ctx.drawImage(img, x, y, w, h);
+            used = true;
+          }
+        } else if(player.anim.kind === 'yeay' && yeayLoaded > 0){
+          const totalFrames = YEAY_FRAMES * YEAY_LOOPS;
+          const progress = Math.max(0, Math.min(1, player.anim.t / YEAY_DURATION));
+          let idx = Math.floor(progress * totalFrames) % YEAY_FRAMES;
+          let img = yeayImgs[idx];
+          if(!img || !img.complete || !(img.naturalWidth||0)){
+            for(let i=0;i<YEAY_FRAMES;i++){
+              const cand = yeayImgs[(idx + i) % YEAY_FRAMES];
+              if(cand && cand.complete && (cand.naturalWidth||0)){ img = cand; break; }
+            }
+          }
+          if(img && img.complete && (img.naturalWidth||0)){
+            ctx.drawImage(img, x, y, w, h);
+            used = true;
+          }
+        } else if(player.anim.kind === 'beauty' && beautyLoaded > 0){
+          const totalFrames = BEAUTY_FRAMES * BEAUTY_LOOPS;
+          const progress = Math.max(0, Math.min(1, player.anim.t / BEAUTY_DURATION));
+          let idx = Math.floor(progress * totalFrames) % BEAUTY_FRAMES;
+          let img = beautyImgs[idx];
+          if(!img || !img.complete || !(img.naturalWidth||0)){
+            for(let i=0;i<BEAUTY_FRAMES;i++){
+              const cand = beautyImgs[(idx + i) % BEAUTY_FRAMES];
+              if(cand && cand.complete && (cand.naturalWidth||0)){ img = cand; break; }
+            }
+          }
+          if(img && img.complete && (img.naturalWidth||0)){
+            ctx.drawImage(img, x, y, w, h);
+            used = true;
+          }
+        } else if(player.anim.kind === 'wash' && washLoaded > 0){
+          const totalFrames = WASH_FRAMES * WASH_LOOPS;
+          const progress = Math.max(0, Math.min(1, player.anim.t / WASH_DURATION));
+          let idx = Math.floor(progress * totalFrames) % WASH_FRAMES;
+          let img = washImgs[idx];
+          if(!img || !img.complete || !(img.naturalWidth||0)){
+            for(let i=0;i<WASH_FRAMES;i++){
+              const cand = washImgs[(idx + i) % WASH_FRAMES];
+              if(cand && cand.complete && (cand.naturalWidth||0)){ img = cand; break; }
+            }
+          }
+          if(img && img.complete && (img.naturalWidth||0)){
+            ctx.drawImage(img, x, y, w, h);
+            used = true;
+          }
+        } else if(player.anim.kind === 'sleep' && sleepLoaded > 0){
+          const totalFrames = SLEEP_FRAMES * SLEEP_LOOPS;
+          const progress = Math.max(0, Math.min(1, player.anim.t / SLEEP_DURATION));
+          let idx = Math.floor(progress * totalFrames) % SLEEP_FRAMES;
+          let img = sleepImgs[idx];
+          if(!img || !img.complete || !(img.naturalWidth||0)){
+            for(let i=0;i<SLEEP_FRAMES;i++){
+              const cand = sleepImgs[(idx + i) % SLEEP_FRAMES];
+              if(cand && cand.complete && (cand.naturalWidth||0)){ img = cand; break; }
+            }
+          }
+          if(img && img.complete && (img.naturalWidth||0)){
+            ctx.drawImage(img, x, y, w, h);
+            used = true;
+          }
+        }
+      }
+      if(!used){
+        if(playerImgReady){
+          ctx.shadowBlur = 0;
+          ctx.drawImage(playerImg, x, y, w, h);
+        } else {
+          ctx.fillStyle = player.color;
+          ctx.fillRect(x, y, w, h);
+        }
+      }
+    }
+
+    function drawObjects(){
+      for(const o of objects){
+        const size = o.r * 2;
+        const x = Math.round(o.x - o.r);
+        const y = Math.round(o.y - o.r);
+        let drawn = false;
+        
+        // Special handling for sleep object (-5)
+        if(o.value === -5) {
+          const sleepImg = new Image();
+          sleepImg.src = 'images/scores/sleep.png';
+          if(sleepImg.complete) {
+            const drawSize = size * 1.5; // Slightly larger than other objects
+            const offsetY = (size - drawSize) / 2; // Center vertically
+            ctx.drawImage(sleepImg, x + (size - drawSize)/2, y + offsetY, drawSize, drawSize);
+            drawn = true;
+          } else {
+            sleepImg.onload = function() {
+              const drawSize = size * 1.5;
+              const offsetY = (size - drawSize) / 2;
+              ctx.drawImage(sleepImg, x + (size - drawSize)/2, y + offsetY, drawSize, drawSize);
+            };
+            // Draw placeholder while loading
+            ctx.beginPath();
+            ctx.fillStyle = o.color;
+            ctx.shadowColor = o.color; ctx.shadowBlur = 8;
+            ctx.arc(o.x, o.y, o.r, 0, Math.PI*2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            drawn = true;
+          }
+        } 
+        // Handle other objects with their sprites
+        else if(o.kind && o.value > 0) {
+          const spr = SCORE_SPRITES[o.kind];
+          if(spr && (spr.ready || spr.img.complete)){
+            ctx.drawImage(spr.img, x, y, size, size);
+            drawn = true;
+          }
+        }
+        
+        // Fallback for any object without a sprite
+        if(!drawn){
+          ctx.beginPath();
+          ctx.fillStyle = o.color;
+          ctx.shadowColor = o.color; ctx.shadowBlur = 8;
+          ctx.arc(o.x, o.y, o.r, 0, Math.PI*2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+        }
+      }
+    }
+
+    function tick(dt){
+      if(!running || gameWon) return;
+
+      // Time (endless count-up)
+      elapsedTime += dt;
+      
+      // Check win condition
+      if (score >= 100 && !gameWon) {
+        showWinScreen();
+        return;
+      }
+      const elapsed = elapsedTime;
+      const speedMul = 1 + Math.max(0, elapsed) * SPEED_GROWTH; // grows over time
+
+      // Spawn logic: start slow, increase gradually, and cap concurrent objects
+      spawnTimer -= dt;
+      const spawnInterval = clamp(1.2 - elapsed * 0.006, 0.35, 1.5);
+      const activeCount = objects.filter(o => !o.caught && (o.y + o.r > -40) && (o.y - o.r < H + 40)).length;
+      if(spawnTimer <= 0 && activeCount < MAX_OBJECTS){
+        spawnObject();
+        spawnTimer = spawnInterval;
+      }
+
+      // Player lerp towards targetX
+      player.x += (player.targetX - player.x) * Math.min(1, dt * 12);
+      player.x = clamp(player.x, player.w/2, W - player.w/2);
+
+      // Physics
+      for(const o of objects){
+        o.vy += gravity * dt * 60 * 0.08 * speedMul;
+        o.y += o.vy * (dt * 60) * 0.6 * speedMul;
+      }
+
+      // Collisions and cleanup
+      const px = player.x - player.w/2;
+      const py = player.y - player.h/2;
+      const pw = player.w, ph = player.h;
+      for(const o of objects){
+        if(!o.caught && rectCircleOverlap(px, py, pw, ph, o.x, o.y, o.r)){
+          o.caught = true;
+          score += o.value;
+          if(o.value === 5){ 
+            if(clapLoaded === CLAP_FRAMES){
+              player.anim.active = true; player.anim.kind = 'clap';
+              player.anim.t = 0; 
+              console.log('Clap animation start (+5 caught)'); 
+            } else {
+              clapPending = true; 
+              console.log('Clap queued until frames load');
+            }
+            playSfx('clap');
+          } else if (o.value === 3){
+            if(yeayLoaded === YEAY_FRAMES){
+              player.anim.active = true; player.anim.kind = 'yeay';
+              player.anim.t = 0;
+              console.log('Yeay animation start (+3 caught)');
+            } else {
+              yeayPending = true;
+              console.log('Yeay queued until frames load');
+            }
+            playSfx('yeay');
+          } else if (o.value === 4){
+            if(beautyLoaded === BEAUTY_FRAMES){
+              player.anim.active = true; player.anim.kind = 'beauty';
+              player.anim.t = 0;
+              console.log('Beauty animation start (+4 caught)');
+            } else {
+              beautyPending = true;
+              console.log('Beauty queued until frames load');
+            }
+            playSfx('beauty');
+          } else if (o.value === 2){
+            if(washLoaded === WASH_FRAMES){
+              player.anim.active = true;
+              player.anim.kind = 'wash';
+              player.anim.t = 0;
+              player.anim.loop = WASH_LOOPS;
+              console.log('Wash animation start (+2 caught)');
+            } else {
+              washPending = true;
+              console.log('Wash queued until frames load');
+            }
+            playSfx('wash');
+          } else if (o.value === -5) {
+            if(sleepLoaded === SLEEP_FRAMES) {
+              player.anim.active = true;
+              player.anim.kind = 'sleep';
+              player.anim.t = 0;
+              player.anim.loop = SLEEP_LOOPS;
+              console.log('Sleep animation start (-5 caught)');
+            } else {
+              sleepPending = true;
+              console.log('Sleep queued until frames load');
+            }
+            playSfx('sleep');
+          } else if (o.value < 0){
+            playSfx('bad');
+          }
+        }
+      }
+      // Remove off-screen or caught
+      objects = objects.filter(o => !o.caught && o.y - o.r < H + 30);
+
+      if(player.anim.active){
+        player.anim.t += dt;
+        let limit = CLAP_DURATION;
+        if(player.anim.kind === 'yeay') limit = YEAY_DURATION;
+        else if(player.anim.kind === 'beauty') limit = BEAUTY_DURATION;
+        else if(player.anim.kind === 'wash') limit = WASH_DURATION;
+        if(player.anim.t >= limit){ 
+          player.anim.active = false; 
+          player.anim.t = 0; 
+          console.log('Animation ended'); 
+        }
+      }
+
+      updateHUD();
+    }
+
+    function render(){
+      drawBackground();
+      drawObjects();
+      drawPlayer();
+    }
+
+    function frame(ts){
+      if(!lastTime) lastTime = ts;
+      const dt = Math.min(0.05, (ts - lastTime) / 1000);
+      lastTime = ts;
+      tick(dt);
+      render();
+      requestAnimationFrame(frame);
+    }
+
+    // Input: mouse and touch
+    function toCanvasX(clientX){
+      const rect = canvas.getBoundingClientRect();
+      const nx = (clientX - rect.left) / rect.width; // 0..1
+      return clamp(nx * W, 0, W);
+    }
+
+    canvas.addEventListener('mousemove', (e)=>{
+      player.targetX = toCanvasX(e.clientX);
+    }, {passive:true});
+    canvas.addEventListener('touchstart', (e)=>{
+      if(!running) return; // ignore if overlay
+      if(e.touches[0]) player.targetX = toCanvasX(e.touches[0].clientX);
+    }, {passive:true});
+    canvas.addEventListener('touchmove', (e)=>{
+      if(e.touches[0]) player.targetX = toCanvasX(e.touches[0].clientX);
+    }, {passive:true});
+
+    // Start / End
+    function startGame(){
+      if (gameWon) {
+        reset();
+      } else if (elapsedTime === 0 && objects.length === 0) {
+        // Only reset on first start
+        reset();
+      }
+      
+      // Hide all overlays
+      overlay.hidden = true;
+      document.getElementById('win-overlay').hidden = true;
+      
+      running = true;
+      gameWon = false;
+      ensureBgm();
+    }
+
+    function endGame(){
+      running = false;
+      overlay.hidden = false;
+      document.getElementById('overlay-title').textContent = 'Paused';
+      document.getElementById('overlay-desc').textContent = 'Time: ' + formatTime(elapsedTime) + ' | Score: ' + score + '. Tap Resume to continue.';
+      startBtn.textContent = 'Resume';
+    }
+
+    startBtn.addEventListener('click', startGame);
+    document.getElementById('play-again-btn').addEventListener('click', startGame);
+    document.getElementById('restart-btn').addEventListener('click', () => {
+      reset();
+      startGame();
+    });
+
+    // Pause when tab hidden
+    document.addEventListener('visibilitychange', ()=>{
+      if(document.hidden){ endGame(); bgm.pause(); } else if(bgmEnabled){ ensureBgm(); }
+    });
+
+    const bgm = new Audio('music/background.mp3');
+    bgm.loop = true; bgm.volume = 0.8; bgm.preload = 'auto';
+    let bgmEnabled = true;
+    function ensureBgm(){ if(bgmEnabled && bgm.paused){ bgm.play().catch(()=>{}); } }
+    muteBtn.addEventListener('click', ()=>{
+      bgmEnabled = !bgmEnabled;
+      muteBtn.textContent = bgmEnabled ? '🔊' : '🔇';
+      if(bgmEnabled) ensureBgm(); else bgm.pause();
+    });
+    // Attempt to start BGM on first user interaction anywhere
+    const kickBgm = ()=>{ ensureBgm(); window.removeEventListener('pointerdown', kickBgm); window.removeEventListener('keydown', kickBgm); window.removeEventListener('touchstart', kickBgm); };
+    window.addEventListener('pointerdown', kickBgm, {once:true});
+    window.addEventListener('keydown', kickBgm, {once:true});
+    window.addEventListener('touchstart', kickBgm, {once:true, passive:true});
+
+    // Show win screen
+    function showWinScreen() {
+      gameWon = true;
+      running = false;
+      document.getElementById('final-score').textContent = score;
+      document.getElementById('final-time').textContent = formatTime(elapsedTime);
+      document.getElementById('win-overlay').hidden = false;
+      
+      // Play win sound
+      if (winSound) {
+        winSound.currentTime = 0;
+        winSound.play().catch(e => console.log('Could not play win sound:', e));
+      }
+      
+      // Start win animation
+      lastWinFrameTime = Date.now();
+      updateWinAnimation();
+    }
+    
+    // Update win animation
+    function updateWinAnimation() {
+      if (!gameWon) return;
+      
+      const now = Date.now();
+      if (now - lastWinFrameTime > WIN_ANIM_SPEED) {
+        winAnimationFrame = (winAnimationFrame + 1) % WIN_FRAMES;
+        lastWinFrameTime = now;
+      }
+      
+      const winAnim = document.getElementById('win-animation');
+      if (winAnim) {
+        winAnim.style.backgroundImage = `url('images/win/${winAnimationFrame + 1}.png')`;
+      }
+      
+      requestAnimationFrame(updateWinAnimation);
+    }
+    
+    // Check win condition
+    function checkWinCondition() {
+      if (score >= 100 && !gameWon) {
+        showWinScreen();
+      }
+    }
+    
+    // Initialize game
+    function init(){
+      fitCanvas();
+      window.addEventListener('resize', fitCanvas);
+      overlay.hidden = false;
+      
+      // Load win sound
+      winSound = new Audio('music/yeay.mp3');
+      winSound.preload = 'auto';
+      winSound.volume = 0.8;
+      
+      requestAnimationFrame(frame);
+    }
+    
+    // Initialize the game
+    init();
+  })();
+  </script>
+</body>
+</html>
